@@ -1,0 +1,143 @@
+========================================================================
+ BOXDOC CLINIC AI  -  COMO QUEDO EL CHAT DE LA IA (Agentforce)
+ Documento para el equipo de Box Doc
+ Actualizado: 15-06-2026
+========================================================================
+
+
+1) QUE SE PEDIA / EL PROBLEMA
+------------------------------------------------------------------------
+   ANTES: el chat de Salesforce se abria solo, anclado abajo a la
+   derecha, deslizandose hacia arriba como un "footer" / popup chico
+   y animado.
+
+   SE QUERIA: que el usuario primero haga clic en un boton "Iniciar
+   chat" y que RECIEN AHI se abra otra pagina con el chat embebido,
+   pero EN GRANDE (no el popup chico animado de antes).
+
+
+2) QUE HICIMOS (resumen para todos)
+------------------------------------------------------------------------
+   - Agregamos un boton flotante "Iniciar chat" (abajo a la derecha).
+   - Al hacer clic, ya NO se abre el popup: ahora se navega a una
+     pagina nueva  ->  /chat
+   - En /chat el chat de Salesforce se abre AUTOMATICAMENTE y se ve
+     GRANDE y centrado, ocupando casi toda la pantalla.
+   - Hay un boton "Volver al inicio" para regresar al sitio.
+
+
+3) COMO FUNCIONA POR DENTRO (para el equipo tecnico)
+------------------------------------------------------------------------
+   FLUJO:
+     [Boton "Iniciar chat"]
+            |  router.push("/chat")
+            v
+     [Pagina /chat]
+            |  carga el script bootstrap de Salesforce (MIAW)
+            |  embeddedservice_bootstrap.init(...)
+            |  cuando esta listo -> asigna el JWT (setIdentityToken)
+            |  y llama a utilAPI.launchChat()  -> abre el chat maximizado
+            v
+     [Chat de la IA en grande]  (el tamano se fuerza por CSS)
+
+   ARCHIVOS INVOLUCRADOS:
+
+   - components/agentforce.tsx
+       Boton flotante "Iniciar chat". Ya NO abre el popup anclado:
+       ahora navega a /chat. Se oculta cuando ya estas en /chat.
+
+   - app/chat/page.tsx
+       Pagina nueva del chat. Agrega la clase 'chat-page' al <body>
+       (para que el CSS agrande el chat) y renderiza <ChatEmbed/>.
+       Incluye el header con el boton "Volver al inicio".
+
+   - components/chat-embed.tsx   <-- el corazon del chat
+       Carga el script bootstrap de Salesforce, inicializa con init(),
+       asigna el token JWT (userVerificationAPI.setIdentityToken) y
+       AUTO-ABRE el chat (utilAPI.launchChat). Aqui va el token JWT.
+
+   - app/globals.css
+       Reglas bajo "body.chat-page { ... }" que agrandan y centran el
+       iframe del chat SOLO en la pagina /chat (en el resto del sitio
+       no aplican).
+
+   - components/jwt-widget.tsx
+       Widget demo del JWT (icono llave). Se oculta dentro de /chat.
+
+   DATOS DE CONEXION (Embedded Service deployment) ya configurados
+   dentro de components/chat-embed.tsx:
+       Org Id:      00Dam00001a0w1y
+       Deployment:  Agentforce
+       Site URL:    https://boxdocumentsas2025.my.site.com/ESWAgentforce1775490269603
+       SCRT2 URL:   https://boxdocumentsas2025.my.salesforce-scrt.com
+       Idioma:      es_MX
+
+
+4) EL TOKEN JWT  (IMPORTANTE)
+------------------------------------------------------------------------
+   - Donde va:  archivo  .env.local  ->  variable  NEXT_PUBLIC_SF_JWT
+     (el codigo en chat-embed.tsx la lee desde ahi). Ese archivo NO se
+     sube al repositorio (lo ignora .gitignore). Plantilla: .env.example
+   - Para que sirve:  "User Verification" de Salesforce. Identifica al
+     usuario dentro de la conversacion (nombre, correo, etc.).
+   - Algoritmo:  el JWT debe ir firmado con RS256 o RS512.
+     Salesforce NO acepta otros algoritmos.
+   - EXPIRACION:  el token tiene fecha de vencimiento (campo "exp").
+     Cuando vence, hay que generar uno NUEVO y reemplazarlo en esa
+     misma linea, o la verificacion fallara.
+   - SEGURIDAD (ojo en produccion):  como chat-embed.tsx es un
+     componente de cliente, el token queda VISIBLE en el navegador.
+     Para produccion se recomienda generar el JWT en el SERVIDOR por
+     cada usuario (por ejemplo con una API route de Next.js) y NO
+     dejarlo fijo en el codigo. Para pruebas/demo, fijo funciona.
+
+
+5) COMO LEVANTAR EL PROYECTO
+------------------------------------------------------------------------
+   Requisitos: Node 18+ y pnpm (o npm).
+
+     1.  Copiar  .env.example  a  .env.local  y pegar el JWT en la
+         variable  NEXT_PUBLIC_SF_JWT
+     2.  pnpm install        (o:  npm install)
+     3.  pnpm dev            (o:  npm run dev)
+     4.  Abrir  http://localhost:3000
+
+   NOTA: el ZIP entregado NO incluye las carpetas node_modules ni
+   .next (pesan mucho). Se regeneran solas al correr install / dev.
+
+
+6) DOCUMENTACION OFICIAL DE SALESFORCE (referencia)
+------------------------------------------------------------------------
+   Lo que usamos pertenece a "Messaging for In-App and Web" (MIAW),
+   tambien llamado Enhanced Web Chat, que es el canal de chat embebido
+   de Salesforce conectado a Agentforce.
+
+   - Launch Chat API  (utilAPI.launchChat y el evento
+     onEmbeddedMessagingButtonCreated):
+     https://developer.salesforce.com/docs/service/messaging-web/guide/launch-chat.html
+
+   - User Verification  (JWT, setIdentityToken y el evento
+     onEmbeddedMessagingReady):
+     https://developer.salesforce.com/docs/service/messaging-web/guide/user-verification.html
+
+   - Portal de documentacion para desarrolladores:
+     https://developer.salesforce.com/docs
+
+   - Agentforce (producto):
+     https://www.salesforce.com/agentforce/
+
+   API JavaScript del cliente (embeddedservice_bootstrap) que se usa
+   en chat-embed.tsx:
+     .init(orgId, deployment, siteUrl, { scrt2URL })   -> inicializa
+     .utilAPI.launchChat()                              -> abre el chat
+     .userVerificationAPI.setIdentityToken({ ... })     -> asigna el JWT
+
+   Eventos que escuchamos:
+     onEmbeddedMessagingReady             -> listo para asignar el token
+     onEmbeddedMessagingButtonCreated     -> listo para launchChat()
+     onEmbeddedMessagingIdentityTokenExpired -> token vencido (renovar)
+
+
+========================================================================
+ Dudas tecnicas: revisar los archivos citados en el punto 3.
+========================================================================
